@@ -1,226 +1,86 @@
-# 轻图 · 批量图片压缩 (QingTu Image Compressor)
+# 轻图 · 批量图片压缩
 
-<p align="center">
-  <b>轻量 · 高效 · 隐私第一 · 跨平台本地批量图片压缩桌面工具</b>
-</p>
+[English](README_EN.md) · [下载已有版本](https://github.com/passionworkeer/qingtu-image-compressor/releases) · [贡献指南](CONTRIBUTING.md) · [隐私与安全](SECURITY.md)
 
-<p align="center">
-  <img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT">
-  <img src="https://img.shields.io/badge/Python-3.11%2B-brightgreen.svg" alt="Python: 3.11+">
-  <img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Windows-lightgrey.svg" alt="Platform: macOS | Windows">
-</p>
+给报名系统准备一批不超过 1 MB 的照片，或者给多层相册生成一套小图。轻图在本机读取图片，按原有目录结构另存副本，并为每一项记录处理结果。你可以用窗口选择文件，也可以在没有桌面的机器上运行批处理。
 
-<p align="center">
-  <a href="README.md">简体中文</a> | <a href="README_EN.md">English</a>
-</p>
+**目标大小按单张计算。** 默认 1 MB 等于 1,000,000 字节。动图、多页扫描件、部分高位深图片会原样保留，可能超过目标。需要严格限额时，交付前先检查报告。
 
----
+## 第一次用，先试一个小文件夹
 
-## 📖 项目简介
+前往 [Releases](https://github.com/passionworkeer/qingtu-image-compressor/releases) 核对版本、平台和 CPU 架构。构建脚本面向 macOS 和 Windows，发布页上的旧包可能与当前源码有差异。若没有匹配的包，可从源码运行。macOS 提示无法验证来源时先核实文件，参考 [Apple 的安全说明](https://support.apple.com/en-us/102445)。
 
-**轻图（QingTu）** 是一款面向摄影师、设计工作者、自媒体创作者及普通办公用户的本地跨平台批量图片压缩工具（支持 macOS 与 Windows）。
+1. 建一个 `photos` 文件夹，放入测试用照片和一张带透明背景的 PNG。打开轻图，选择这个文件夹。支持拖放的环境也可以直接拖入。
+2. 输入目标大小，例如 `0.8` MB。默认在源目录旁生成新目录，也可以选择源目录以外已存在的导出位置。不要直接选择磁盘根目录。
+3. 处理结束后打开结果目录，对比照片方向、文字清晰度和透明边缘。查看 `_压缩报告.csv` 里的原大小、新大小、目标字节数和说明。再次压缩同名文件夹时会生成编号目录。
 
-在日常工作和生活中，我们经常需要将单张或数万张数码照片、截图、扫描件统一压缩到 **1 MB 左右**，以便用于网页展示、邮件附件、文档插入或系统上传。市面上的工具往往需要将照片上传到云端服务器（存在隐私泄露风险），或者在处理多层目录时容易破坏文件夹结构，甚至覆盖损坏原图。
+```text
+photos/                         原图
+  day1/portrait.jpg
+  logo.png
+photos_已压缩/                  第一次输出示例
+  day1/portrait.jpg
+  logo.png
+  _压缩报告.csv
+```
 
-轻图坚持 **100% 纯本地离线处理**，在最大程度保留原图画质、色彩配置（ICC Profile）与透明通道的前提下，提供丝滑的拖拽操作和极致的安全防护。
+实际名称会随格式转换、过长路径或重名调整。非图片通常不复制，请保留原始目录。
 
----
+## 从源码启动
 
-## ✨ 核心特性
+需要 Python 3.11+。窗口模式需要当前 Python 自带可用的 Tcl/Tk，批处理无需显示器。
 
-- 🔒 **离线处理**：编解码与文件读写都在本机完成。原样复制的文件可能带有拍摄地点等元数据，分享前请自行检查。
-- 📁 **完整保留多层目录结构**：支持拖入数十层嵌套的超大文件夹，自动遍历所有子目录，并 1:1 复刻输出目录树。
-- 🛡️ **原图只读保护 · 异常安全回退**：
-  - 源文件严格以只读方式打开，绝不改动原图一字节。
-  - 支持“同级生成副本”或“自定义导出到指定磁盘”（例如：直接从移动固态硬盘读取，压缩输出到本机高速 SSD）。
-  - 图片先写临时文件。Windows 用重命名、POSIX 用硬链接发布；不支持硬链接时以独占方式复制，遇到异常会尝试清理未完成文件。
-- 🎨 **自适应高品质压缩算法**：
-  - **画质优先**：JPEG / WebP 默认在质量 82–95 之间进行智能二分搜索，杜绝一刀切式的重度有损压缩。
-  - **文字与色彩保护**：JPEG 强制采用 4:4:4 无子采样（Chroma Subsampling），避免海报、UI 截图及含小字账单的边缘发糊或发红。
-  - **透明度与色彩管理**：保留 PNG / WebP 透明通道。重编码时校正 EXIF 方向，尽量按原 ICC 配置转换到 sRGB，移除无效配置并记入报告。
-  - **智能重采样**：图片超出目标体积时，基于目标与实际字节数平方根精确估算缩放比，采用 Lanczos 高阶重采样插值。
-- 🍏 **深度适配 macOS 与外接设备**：
-  - 自动识别并过滤 exFAT 等外接盘生成的 AppleDouble（`._*.jpg`）元数据文件，不误报损坏。
-  - 自动忽略 `.DS_Store`、`.Spotlight-V100`、`$RECYCLE.BIN` 等系统文件和废纸篓目录。
-  - 自动跳过视频、文档等非图片内容，无后缀或错后缀的真实图片依然能按二进制魔数正常识别并压缩。
-- 📊 **CSV 报告**：结果根目录下的 `_压缩报告.csv` 记录原路径、输出路径、处理状态、压缩前后字节数、目标字节数和说明。
-- 💻 **双模交互：现代 GUI + Headless CLI**：
-  - **桌面 GUI**：Tkinter 现代卡片式风格，支持文件/文件夹拖拽、实时进度与结果即时预览。
-  - **命令行 CLI**：支持 `--batch` 静默批处理并输出结构化 JSON 结果，便于脚本整合与自动化运维。
-
----
-
-## 🖼️ 支持格式全景
-
-| 格式 | 扩展名 | 压缩策略与说明 |
-| :--- | :--- | :--- |
-| **JPEG** | `.jpg`, `.jpeg`, `.jfif` | 4:4:4 色度采样，82–95 画质自适应搜索；超限时 Lanczos 缩放 |
-| **PNG** | `.png` | 优先保留调色板、透明度与 Gamma 做原尺寸无损压缩；必要时平滑降维 |
-| **WebP** | `.webp` | 优先尝试无损编码；必要时启用高质量有损压缩与缩放 |
-| **HEIC / HEIF** | `.heic`, `.heif` | 基于原生 `libheif` 解码，自动检测高位深并安全保留 |
-| **AVIF** | `.avif` | 支持解码。需要重编码时根据透明度输出 JPEG 或 PNG |
-| **TIFF / BMP** | `.tif`, `.tiff`, `.bmp` | 扫描件、位图体积优化并转为现代通用格式 |
-| **GIF / 动图** | `.gif` | 自动检测多帧动图与多页图片，保留原件并明确提示，避免破坏帧动画 |
-
-> **安全上限**：单帧安全上限设为 1.2 亿像素（120,000,000 像素），严防伪造的恶意超大解压炸弹图片占用耗尽系统内存。
-
----
-
-## 🚀 快速开始
-
-### 方式一：使用预编译包
-
-前往 [Releases 页面](https://github.com/passionworkeer/qingtu-image-compressor/releases) 查看可用版本。若没有匹配本机架构的包，可按方式二从源码运行。
-- **macOS**：下载 `轻图图片压缩-macOS-arm64.zip`（Apple Silicon）或 `轻图图片压缩-macOS-x86_64.zip`（Intel）。
-- **Windows**：下载 `轻图图片压缩.exe`，无需安装，双击即可直接运行。
-
-> **macOS 首次打开提示“无法打开”？**
-> 由于本应用暂未购买昂贵的 Apple Developer ID 证书公证，首次双击如被 Gatekeeper 拦截：
-> 1. 请打开 **“系统设置” → “隐私与安全性”**；
-> 2. 向下滚动找到轻图，点击 **“仍要打开”** 即可正常使用。详细原因参见 [Apple 官方支持文档](https://support.apple.com/en-us/102445)。
-
----
-
-### 方式二：从源码运行（开发者）
-
-#### 环境准备
-- Python 3.11 或更高版本
-- Git
-
-#### 1. 克隆代码
-```bash
+```sh
 git clone https://github.com/passionworkeer/qingtu-image-compressor.git
 cd qingtu-image-compressor
-```
-
-#### 2. 创建并激活虚拟环境
-
-**macOS / Linux:**
-```bash
 python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements-build.txt
-```
-> *注：macOS 若提示缺少 `_tkinter`，可先运行 `brew install python-tk@3.11`。*
-
-**Windows (PowerShell):**
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements-build.txt
-```
-
-#### 3. 启动应用
-```bash
+. .venv/bin/activate
+python -m pip install -r requirements.txt
 python app.py
 ```
 
----
+Windows PowerShell 中在仓库根目录执行以下命令，无需更改执行策略。
 
-## ⚙️ 命令行使用 (CLI)
-
-批处理无需 Tk 或图形会话。使用桌面窗口时，若本机 Tk 无法加载拖放扩展，仍可点击按钮选择图片或文件夹。
-在已激活的虚拟环境中执行 `python -m pip install .` 后，可用 `qingtu` 代替 `python app.py`。
-
-```bash
-# 基本用法：指定目标大小（单位 MB，默认 1）与输出目录
-python app.py --batch "/path/to/source" --target-mb 1.5 --output-dir "/path/to/output" --result-json "/path/to/result.json"
-```
-
-### Windows 编译后 EXE 示例：
 ```powershell
-Start-Process -FilePath '.\dist\轻图图片压缩.exe' -ArgumentList '--batch "E:\摄影原图" --output-dir "D:\压缩备份" --target-mb 1 --result-json "D:\result.json"' -Wait -WindowStyle Hidden
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe app.py
 ```
 
-### CLI 参数表：
+若提示缺少 Tk，请用带 Tk 的 Python 创建环境。仅拖放扩展加载失败时，仍可点击按钮选择图片或文件夹。
 
-| 参数 | 说明 | 示例 |
-| :--- | :--- | :--- |
-| `--batch` | 要处理的源文件夹或单张图片路径 | `--batch "/Users/name/Photos"` |
-| `--target-mb` | 单张目标上限，默认 1 MB，最小 0.01 MB。1 MB 等于 1,000,000 字节 | `--target-mb 0.8` |
-| `--output-dir` | 指定导出的父级目录（将在其下自动创建 `xxx_已压缩`） | `--output-dir "/Volumes/SSD/Export"` |
-| `--result-json` | 将最终统计结果以 JSON 格式写入指定文件 | `--result-json "./summary.json"` |
+## 在脚本里调用
 
-让 `--output-dir` 和报告的父目录指向已存在的文件夹。若批量处理整个文件夹，请将两者都放在该文件夹之外。
-`--result-json` 可重复指向上次轻图生成的摘要。原图、链接、其他文件和处理期间被修改的报告都不会被主动替换。未指定该参数时，脚本可直接读取标准输出中的 JSON。
+以下命令假定当前目录有 `photos`，`exports` 是另一个已存在的真实目录。在虚拟环境中执行 `python -m pip install .` 后，也可用 `qingtu` 替代 `python app.py`。
 
-### 进程退出码
-- `0`：全部文件正常完成。
-- `2`：存在需检查的跳过项、保留原件或处理异常。检查 `fatal_error` 和 `processed` 判断是否提前中止。普通非图片计入 `other`，不触发此退出码。
-- `1`：输入、目标大小、报告路径或写入失败。查看 JSON 的 `error` 字段。
-
----
-
-## 🛠️ 测试与打包构建
-
-### 运行全套单元与回归测试
-```bash
-pytest -q
-```
-测试覆盖大图缩放、复杂路径、色彩配置、动图、磁盘异常、取消、报告保护和桌面交互。完整测试需要可用的 Tk 和图形会话。仅验证无界面批处理时可运行 `python -m pytest -q tests/test_cli.py tests/test_quality.py`。
-
-### macOS 本地打包
-```bash
-# 执行测试、生成 .app 并打为 zip 包
-bash build-macos.sh
-
-# 运行真实 App 内嵌环境烟雾测试
-python mac_smoke.py
+```sh
+python app.py --batch "./photos" --target-mb 0.8 --output-dir "./exports" --result-json "./exports/summary.json"
 ```
 
-### Windows 本地打包
-```powershell
-# 在 Windows PowerShell 下执行
-.\build.ps1 -Python python
-```
-生成单一独立可分发文件 `dist\轻图图片压缩.exe`。
+| 参数 | 约定 |
+| --- | --- |
+| `--batch` | 接受一张图片或一个文件夹。省略时启动窗口。 |
+| `--target-mb` | 单张目标，最小 0.01 MB，默认 1。 |
+| `--output-dir` | 新结果目录的父目录，必须存在。处理文件夹时需放在源目录之外。 |
+| `--result-json` | 可选摘要文件。父目录必须存在，文件不能指向原图或位于源目录内。可更新能被识别的轻图摘要，建议每批用独立名称。 |
 
----
+从终端运行时可直接读取标准输出的 JSON。Windows 窗口版可通过 `--result-json` 收集结果。先判断进程退出码，再解释报告。
 
-## 📂 项目结构
+| 退出码 | 处理方法 |
+| --- | --- |
+| `0` | 正常结束。核对 `compressed`、`unchanged` 和 `other`。普通非图片计入 `other`，不会单独导致失败。 |
+| `2` | 批处理有 `preserved`、`skipped`、`errors` 或 `fatal_error`。比较 `processed` 与 `total`，打开 `report` 指向的 CSV 逐行检查。命令行语法错误也可能返回 2 并只打印用法。 |
+| `1` | 检查 `error` 字段及路径、目标值和写权限。摘要保存失败时，图片可能已经输出，先查 `output` 再决定是否重跑。 |
 
-```text
-qingtu-image-compressor/
-├── app.py                     # Tkinter 桌面图形界面、拖放事件与 CLI 解析入口
-├── qingtu_batch.py            # 命令行目标校验与 JSON 报告发布
-├── compressor.py              # 核心压缩引擎：文件扫描、图像处理、安全原子写入与 CSV 生成
-├── app_icon.png               # 应用图标 (PNG 格式)
-├── app.ico                    # 应用图标 (Windows ICO 格式)
-├── build-macos.sh             # macOS 自动化构建与代码签名脚本
-├── build.ps1                  # Windows PowerShell 一键打包脚本
-├── mac_smoke.py               # macOS 交付包内编解码与 GUI 启动验证脚本
-├── requirements.txt           # 生产运行依赖 (Pillow, pillow-heif, tkinterdnd2)
-├── requirements-build.txt     # 构建与测试依赖 (PyInstaller, pytest)
-├── pyproject.toml             # 项目元数据与打包构建配置
-├── pytest.ini                 # 测试配置
-├── tests/                     # 自动化测试用例集
-│   ├── test_adversarial.py    # 恶意构造、系统文件与异常容错测试
-│   ├── test_app.py            # GUI 交互与生命周期测试
-│   ├── test_cli.py            # 无 Tk 运行、退出码与报告冲突保护
-│   ├── test_compressor.py     # 核心压缩流程与大图测试
-│   ├── test_formats.py        # 图像格式兼容性与 CSV 注入防护测试
-│   ├── test_platform.py       # 跨平台路径与系统调用测试
-│   ├── test_quality.py        # 画质自适应与无损保留测试
-│   └── test_release_edges.py  # 磁盘满、硬链接与边界条件测试
-└── .github/workflows/         # GitHub Actions 跨平台持续集成流
-    ├── build-macos.yml        # macOS (arm64 + x86_64) 双架构自动化构建
-    └── build-windows.yml      # Windows x64 自动化构建
-```
+## 图片会怎样变化
 
----
+- **已达标的受支持单帧图**原样复制，必要时修正扩展名。复制也会保留可能包含定位信息的元数据。
+- **JPEG** 在质量 82–95 范围搜索，采用 4:4:4 采样。**WebP** 先尝试无损，必要时再有损编码。**PNG** 尽量保留透明度、调色板和颜色信息。超出目标时可能按比例缩小尺寸，使用 Lanczos 重采样。
+- **HEIC、HEIF、AVIF、TIFF、BMP 等**取决于本机解码支持。需要重编码时可能改为 JPEG 或 PNG。程序会处理 EXIF 方向和色彩配置，异常信息见报告。
+- **多帧 GIF、多页图和超标的高位深图**优先保留内容。单帧像素检查上限为 120,000,000。扫描时会过滤 AppleDouble 等系统文件，无法识别的文件请按 CSV 核查。
 
-## 🤝 参与贡献
+## 维护与许可
 
-欢迎提交 Issue 和 Pull Request！在贡献代码之前，请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。
+[桌面与参数入口](app.py) · [批处理和摘要](qingtu_batch.py) · [压缩与文件写入](compressor.py) · [测试和打包](CONTRIBUTING.md) · [问题反馈](https://github.com/passionworkeer/qingtu-image-compressor/issues)
 
----
-
-## 📄 开源协议
-
-本项目采用 [MIT 许可证](LICENSE)。
-
-第三方依赖声明：
-- [Pillow](https://github.com/python-pillow/Pillow) (HPND License)
-- [pillow-heif](https://github.com/bigcat88/pillow_heif) (LGPL / Apache License)
-- [tkinterdnd2](https://github.com/petasis/tkinterdnd2) (BSD License)
-- [PyInstaller](https://www.pyinstaller.org/) (GPLv2 with exception)
+采用 [MIT 许可](LICENSE)。运行依赖见 [Pillow](https://github.com/python-pillow/Pillow)、[pillow-heif](https://github.com/bigcat88/pillow_heif)、[tkinterdnd2](https://github.com/petasis/tkinterdnd2)，打包使用 [PyInstaller](https://www.pyinstaller.org/)。分发时请核对所用版本和所包含原生库的许可。

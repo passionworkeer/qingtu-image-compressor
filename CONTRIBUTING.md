@@ -1,86 +1,52 @@
-# Contributing to 轻图 (QingTu Image Compressor)
+# 参与轻图开发
 
-感谢你对 **轻图** 的关注与支持！我们欢迎各种形式的贡献，包括但不限于报告 Bug、提交功能建议、补充测试用例、优化算法以及改进文档。
+一次有用的反馈可以很小。例如一张程序生成的透明图，配上目标字节数、实际结果和一条复现命令，就能把“压缩后颜色不对”变成可以反复验证的用例。
 
----
+## 报告问题
 
-## 开发环境搭建
+在 [Issues](https://github.com/passionworkeer/qingtu-image-compressor/issues) 搜索相近的现象。普通问题可用[缺陷模板](.github/ISSUE_TEMPLATE/bug_report.md)或[建议模板](.github/ISSUE_TEMPLATE/feature_request.md)。涉及原图被改写、越界写入或隐私泄露时，请先看[安全说明](SECURITY.md)。
 
-本项目基于 Python 3.11 构建，支持 Windows 和 macOS。
+尽量用合成图片或生成脚本。需要描述色彩问题时记录输入模式、ICC、透明通道、EXIF 方向和查看器。涉及磁盘问题时说明本地盘或移动盘、文件系统和剩余空间。无需上传真实相册或完整路径。
 
-### 1. 克隆代码仓库
-```bash
-git clone https://github.com/passionworkeer/qingtu-image-compressor.git
-cd qingtu-image-compressor
+## 在独立分支验证
+
+从 `main` 建分支。使用带 Tk 的 Python 3.11+，按[运行说明](README.md)创建虚拟环境，然后在已激活的仓库环境执行以下命令。
+
+```sh
+python -m pip install -r requirements-build.txt
+python -m pytest -q tests/test_cli.py tests/test_quality.py
+python -m pytest -q
+git diff --check
 ```
 
-### 2. 创建并激活虚拟环境
+前一组可以在无显示环境验证批处理和图像质量。全量回归需要 Tk 和图形会话。记录跳过项，尤其是当前系统无法执行的 Windows 测试。
 
-**macOS / Linux:**
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements-build.txt
-```
+| 变更位置 | 补充验证 |
+| --- | --- |
+| [压缩引擎](compressor.py) | 用 RGB、RGBA、调色板和多帧样本检查方向、尺寸、色彩、字节数和保留策略。比较源文件哈希，确认未写回。 |
+| [摘要与命令行](qingtu_batch.py) | 验证正常输出、需复核和输入错误三类退出码。使用临时目录覆盖已有报告、无关文件、链接、磁盘异常及处理中被改动的摘要。 |
+| [桌面入口](app.py) | 在真实窗口测试选择、取消和重复运行。分别记录按钮和原生拖放结果，检查扩展不可用时的回退。 |
+| [打包声明](pyproject.toml) | 在新环境安装 wheel，离开源码目录后运行 `qingtu --help` 和一次合成图片批处理，确认三个模块齐全。 |
 
-> **注意 (macOS)**：若通过 Homebrew 安装的 Python 提示缺少 `_tkinter`，请先执行 `brew install python-tk@3.11`。
+性能修改请同时给出输入尺寸、模式、目标、编解码库版本、多次计时及输出质量。只有相同输入和编码选项下的结果才便于比较。
 
-**Windows (PowerShell):**
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements-build.txt
-```
+## 按目标平台打包
 
----
+macOS 使用默认输出路径时，以下第二条命令会解压当前架构的 zip，复核签名、编解码和 GUI 启动。构建使用本地临时签名，不能据此推断已公证或另一架构可用。
 
-## 本地测试
-
-在提交代码前，请确保全套自动化测试通过：
-
-```bash
-pytest -q
-```
-
-核心测试用例覆盖：
-- 格式兼容性（JPEG / PNG / WebP / HEIC / AVIF / TIFF / BMP 等）
-- 大图缩放、Lanczos 重采样与画质搜索
-- ICC Profile 与透明度通道保留
-- 异常图片容错、系统隐藏文件与 AppleDouble 元数据过滤
-- 磁盘空间不足中断、设备拔出容错与取消机制
-
----
-
-## 打包验证
-
-### macOS 打包
-```bash
+```sh
 bash build-macos.sh
 python mac_smoke.py
 ```
 
-### Windows 打包
+Windows PowerShell 在仓库根目录运行以下命令，再从 `dist` 目录验证 `轻图图片压缩.exe` 以及 `--result-json`。
+
 ```powershell
 .\build.ps1 -Python '.\.venv\Scripts\python.exe'
 ```
 
----
+两套脚本都会先运行测试。构建会更新本地工作目录和产物，请在独立副本操作。脚本见 [macOS](build-macos.sh)、[Windows](build.ps1) 和[包内检查](mac_smoke.py)。
 
-## 提交规范
+## 提交评审
 
-1. **分支管理**：建议从 `main` 分支拉取新的特性分支（如 `feature/your-feature` 或 `fix/issue-description`）。
-2. **Commit 规范**：建议遵循语义化提交规范（Conventional Commits），例如：
-   - `feat: 增加对某种新图片格式的支持`
-   - `fix: 修复特定条件下的路径处理异常`
-   - `docs: 更新 README 使用说明`
-   - `test: 补充针对超大分辨率图片的测试用例`
-3. **隐私与安全**：提交前请检查个人敏感信息（如个人手机号、API Key、本地私有绝对路径等）。
-
----
-
-## 报告问题与建议
-
-如果发现 Bug 或有新功能想法，请通过 [GitHub Issues](https://github.com/passionworkeer/qingtu-image-compressor/issues) 提交。请尽量提供：
-- 操作系统版本（如 macOS 15.1 / Windows 11 23H2）
-- 涉及的原图格式与大致大小
-- 详细复现步骤与错误日志
+每个 PR 说明使用场景、修改前后结果、测试环境、未验证的平台及兼容影响。参数或输出语义改变时同步更新[中文](README.md)和[英文](README_EN.md)说明。提交前检查暂存区，排除原始照片、报告、虚拟环境和打包产物。
