@@ -8,7 +8,6 @@
   <img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT">
   <img src="https://img.shields.io/badge/Python-3.11%2B-brightgreen.svg" alt="Python: 3.11+">
   <img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Windows-lightgrey.svg" alt="Platform: macOS | Windows">
-  <img src="https://img.shields.io/badge/Tests-70%20Passed-success.svg" alt="Tests">
 </p>
 
 <p align="center">
@@ -29,22 +28,22 @@ QingTu executes **100% locally and offline**. It preserves folder hierarchy, kee
 
 ## ✨ Key Features
 
-- 🔒 **100% Local & Privacy Guaranteed**: All image decoding, compression, and file operations remain on your machine. Zero network connections, zero telemetry.
+- 🔒 **Offline processing**: File operations and encoding stay on your machine. Unchanged copies can still contain metadata such as GPS coordinates. Check before sharing.
 - 📁 **Preserves Complex Directory Structures**: Supports deeply nested folders (tested up to 28 levels deep). Generates an exact 1:1 mirror of the source tree.
 - 🛡️ **Source Read-Only & Safe Atomicity**:
   - Source files are opened strictly in read-only mode and never modified.
   - Supports exporting alongside the original folder or directly to a designated drive (ideal for reading from external HDDs and writing to fast internal SSDs).
-  - Uses staging files and atomic filesystem replacement (Windows rename / POSIX hard links fallback) to prevent corrupted partial files during power loss or unplugs.
+  - Stages images before publishing via Windows rename or POSIX hard links. If hard links are unavailable, an exclusive copy attempts to remove partial files on failure.
 - 🎨 **Adaptive High-Fidelity Compression**:
   - **Quality Search**: Bisection search for JPEG and WebP between quality 82 and 95 rather than blindly slashing quality.
   - **Chroma Preservation**: JPEG encoding forces 4:4:4 chroma subsampling, preventing color bleed and blur on fine text, receipts, barcodes, and UI edges.
-  - **Transparency & Color Management**: Keeps PNG/WebP alpha channels intact and preserves embedded ICC profiles and EXIF orientation.
+  - **Transparency & Color Management**: Preserves PNG/WebP alpha. Re-encoding applies EXIF orientation and converts supported ICC profiles to sRGB. Invalid profiles are removed and reported.
   - **Lanczos Resampling**: If quality tuning alone exceeds target size, downscaling factor is accurately estimated via square roots and resampled with Lanczos filtering from original decoded pixels.
 - 🍏 **Tailored for macOS & External Storage**:
   - Automatically identifies and ignores AppleDouble metadata files (`._*.jpg`) common on exFAT/FAT32 external drives without misreporting them as broken images.
   - Filters out system metadata files like `.DS_Store`, `.Spotlight-V100`, `$RECYCLE.BIN`, and non-image files.
   - Recognizes true image files even without extensions or with mismatched extensions via magic bytes.
-- 📊 **Detailed CSV Audit Reports**: Every batch automatically outputs `_压缩报告.csv` containing original paths, output sizes, space saved, and elapsed time.
+- 📊 **Detailed CSV Audit Reports**: Every batch automatically outputs `_压缩报告.csv` containing source and output paths, status, sizes before and after, target bytes, and notes.
 - 💻 **Dual Mode: Modern GUI + Headless CLI**:
   - **Desktop GUI**: Clean card-based Tkinter interface with drag-and-drop, progress bar, and instant output folder opening.
   - **CLI Mode**: Automated batch processing via `--batch` with structured JSON output and standardized exit codes.
@@ -59,7 +58,7 @@ QingTu executes **100% locally and offline**. It preserves folder hierarchy, kee
 | **PNG** | `.png` | Lossless palette/transparency optimization first; adaptive scaling if oversized |
 | **WebP** | `.webp` | Lossless attempt first; high-quality lossy compression fallback |
 | **HEIC / HEIF** | `.heic`, `.heif` | Native `libheif` support; detects and safeguards high bit-depth |
-| **AVIF** | `.avif` | Modern high-efficiency decoding and quality optimization |
+| **AVIF** | `.avif` | Decodes AVIF. Re-encoding produces JPEG or PNG depending on alpha |
 | **TIFF / BMP** | `.tif`, `.tiff`, `.bmp` | Scans and bitmaps optimized to modern formats |
 | **GIF / Multi-frame** | `.gif` | Multi-frame animations and multi-page documents are safely preserved as-is |
 
@@ -69,9 +68,9 @@ QingTu executes **100% locally and offline**. It preserves folder hierarchy, kee
 
 ## 🚀 Quick Start
 
-### Option 1: Download Pre-built Binaries (Recommended)
+### Option 1: Use a prebuilt package
 
-Download the executable for your platform from [Releases](https://github.com/passionworkeer/qingtu-image-compressor/releases):
+Check [Releases](https://github.com/passionworkeer/qingtu-image-compressor/releases) for a matching build. If none is available, use the source instructions below.
 - **macOS**: `轻图图片压缩-macOS-arm64.zip` (Apple Silicon) or `轻图图片压缩-macOS-x86_64.zip` (Intel).
 - **Windows**: `轻图图片压缩.exe` (Single standalone executable, no installation needed).
 
@@ -121,7 +120,8 @@ python app.py
 
 ## ⚙️ Command Line Interface (CLI)
 
-Run batch jobs in headless environments or automated pipelines:
+Batch jobs run without Tk or a display. If Tk is available but its native drag-and-drop extension cannot load, the desktop file and folder buttons still work.
+Install with `python -m pip install .` in your activated virtual environment to use `qingtu` in place of `python app.py`.
 
 ```bash
 python app.py --batch "/path/to/source" --target-mb 1.5 --output-dir "/path/to/output" --result-json "/path/to/result.json"
@@ -137,14 +137,17 @@ Start-Process -FilePath '.\dist\轻图图片压缩.exe' -ArgumentList '--batch "
 | Argument | Description | Example |
 | :--- | :--- | :--- |
 | `--batch` | Path to source directory or single image file | `--batch "/path/to/folder"` |
-| `--target-mb` | Maximum file size target in MB (decimals supported, default: `1`) | `--target-mb 1.2` |
+| `--target-mb` | Target per image in MB (default 1, minimum 0.01). 1 MB is 1,000,000 bytes | `--target-mb 1.2` |
 | `--output-dir` | Parent directory for results (creates `xxx_已压缩` inside) | `--output-dir "/Volumes/SSD/Out"` |
 | `--result-json` | Path to save JSON summary report | `--result-json "./report.json"` |
 
-### Exit Codes:
+The output and report parent directories must already exist. For a folder batch, keep both outside the source tree.
+`--result-json` can update a previous QingTu summary. The CLI refuses to overwrite an input, a link, an unrelated file, or a report changed during the batch. Scripts can also read JSON directly from standard output.
+
+### Exit Codes
 - `0`: All files compressed/processed successfully.
-- `2`: Completed with skipped files, preserved originals, or non-fatal errors.
-- `1`: Startup or fatal invocation error.
+- `2`: Skipped items requiring attention, preserved originals, or errors. Check `fatal_error` and `processed` for an early stop. Ordinary non-images count as `other` and do not trigger this code.
+- `1`: Input, target, or report error. See the JSON `error` field.
 
 ---
 
@@ -154,7 +157,7 @@ Start-Process -FilePath '.\dist\轻图图片压缩.exe' -ArgumentList '--batch "
 ```bash
 pytest -q
 ```
-Runs 70 test cases validating formats, adversarial cases, deep directories, ICC profiles, memory limits, and cancellations.
+The full suite includes desktop interaction and needs Tk and a display. For headless CLI and encoding checks use `python -m pytest -q tests/test_cli.py tests/test_quality.py`.
 
 ### Build macOS App Bundle
 ```bash
@@ -174,6 +177,7 @@ python mac_smoke.py
 ```text
 qingtu-image-compressor/
 ├── app.py                     # Tkinter GUI, drag-drop handling, and CLI entry point
+├── qingtu_batch.py            # Target validation and JSON report publishing
 ├── compressor.py              # Compression engine, scan, atomic writes & CSV reporting
 ├── app_icon.png               # Application icon (PNG)
 ├── app.ico                    # Application icon (ICO)
@@ -184,7 +188,7 @@ qingtu-image-compressor/
 ├── requirements-build.txt     # Build and test dependencies (PyInstaller, pytest)
 ├── pyproject.toml             # Modern project metadata & configuration
 ├── pytest.ini                 # Pytest configuration
-├── tests/                     # Comprehensive test suite (70 test cases)
+├── tests/                     # Automated tests
 └── .github/workflows/         # CI/CD Workflows for macOS and Windows
 ```
 

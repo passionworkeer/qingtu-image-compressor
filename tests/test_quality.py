@@ -109,3 +109,31 @@ def test_noisy_444_jpeg_can_exceed_pillow_memory_buffer():
         output.load()
         assert output.size == image.size
         assert JpegImagePlugin.get_sampling(output) == 0
+
+
+def test_png_resize_encodes_unprofiled_original_only_once(tmp_path, monkeypatch):
+    import compressor
+
+    original_encode = compressor.encode_image
+    sizes = []
+
+    def count_png(image, fmt, *args, **kwargs):
+        if fmt == "PNG":
+            sizes.append(image.size)
+        return original_encode(image, fmt, *args, **kwargs)
+
+    monkeypatch.setattr(compressor, "encode_image", count_png)
+    for mode in ("RGB", "RGBA"):
+        picture = tmp_path / f"{mode}.png"
+        size = (240, 180)
+        image = Image.frombytes(mode, size, random.Random(31).randbytes(240 * 180 * len(mode)))
+        image.save(picture)
+        sizes.clear()
+        result = run_batch(picture, 20_000)
+        assert result.errors == 0 and result.compressed == 1
+        assert sizes.count(size) == 1
+        assert sizes[-1][0] < size[0]
+        assert result.output_bytes <= 20_000
+        with Image.open(result.output / picture.name) as output:
+            output.load()
+            assert output.mode == mode and output.size == sizes[-1]

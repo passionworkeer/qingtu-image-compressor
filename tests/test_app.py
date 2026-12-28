@@ -162,3 +162,30 @@ def test_gui_can_export_external_source_to_chosen_local_folder(tmp_path):
         assert "默认" in app.export_path_text.get()
     finally:
         close_after_worker(app)
+
+
+def test_extension_load_failure_keeps_file_selection_working(tmp_path, monkeypatch):
+    import app as app_module
+
+    def unavailable(_):
+        try:
+            raise app_module.tk.TclError("unsupported Tk extension")
+        except app_module.tk.TclError:
+            raise RuntimeError("Unable to load tkdnd library.")
+
+    monkeypatch.setattr(app_module.TkinterDnD, "_require", unavailable)
+    photo = tmp_path / "文件选择.png"
+    Image.new("RGB", (22, 24)).save(photo)
+    monkeypatch.setattr(app_module.filedialog, "askopenfilenames", lambda **kw: [str(photo)])
+    window = App()
+    try:
+        window.update()
+        assert not window.dnd_enabled
+        window.choose_images_button.invoke()
+        assert window.sources == [photo]
+        window.start_button.invoke()
+        wait_until_finished(window)
+        assert window.result.unchanged == 1
+        assert (window.result.output / photo.name).read_bytes() == photo.read_bytes()
+    finally:
+        close_after_worker(window)

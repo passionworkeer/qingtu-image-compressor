@@ -3,22 +3,33 @@ from __future__ import annotations
 
 import argparse
 import ctypes
-import json
 import os
 import queue
 import subprocess
 import sys
 import threading
 import time
-from dataclasses import asdict
 from pathlib import Path
 from decimal import Decimal, InvalidOperation
-import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
-from tkinter import font as tkfont
 
-from tkinterdnd2 import DND_FILES, TkinterDnD
 from compressor import BatchResult, Cancelled, fs_path, run_batch
+from qingtu_batch import run_cli
+
+# Standalone Python distributions can ship without Tcl/Tk. Batch jobs do not
+# create a window and must still work on these machines.
+try:
+    import tkinter as tk
+    from tkinter import filedialog, messagebox, ttk
+    from tkinter import font as tkfont
+except ImportError:
+    tk = None
+
+try:
+    from tkinterdnd2 import DND_FILES, TkinterDnD
+except ImportError:
+    TkinterDnD = None
+
+Window = TkinterDnD.Tk if TkinterDnD else (tk.Tk if tk else object)
 
 BLUE = "#4F46E5"
 INK = "#1E1B4B"
@@ -36,9 +47,19 @@ def file_size(value):
     return f"{value / 1_000_000_000:.2f} GB"
 
 
-class App(TkinterDnD.Tk):
+class App(Window):
     def __init__(self, folder=""):
-        super().__init__()
+        if tk is None:
+            raise RuntimeError("桌面模式需要 Python Tk 支持。无界面处理可使用 --batch。")
+        self.dnd_enabled = TkinterDnD is not None
+        try:
+            super().__init__()
+        except RuntimeError as exc:
+            # TkinterDnD initializes a usable Tk root before loading its
+            # native extension. Keep folder/file selection if that step fails.
+            if not self.dnd_enabled or not isinstance(exc.__context__, tk.TclError):
+                raise
+            self.dnd_enabled = False
         self.title("轻图 · 批量图片压缩")
         self.configure(bg=BG)
         self.geometry(f"920x{min(820, self.winfo_screenheight() - 80)}")
@@ -80,11 +101,10 @@ class App(TkinterDnD.Tk):
         self.last_scan = 0.0
         self._styles()
         self._layout()
-        self.drop_target_register(DND_FILES)
-        self.dnd_bind("<<Drop>>", self._drop)
-        for widget in (self.drop_area, self.path_entry):
-            widget.drop_target_register(DND_FILES)
-            widget.dnd_bind("<<Drop>>", self._drop)
+        if self.dnd_enabled:
+            for widget in (self, self.drop_area, self.path_entry):
+                widget.drop_target_register(DND_FILES)
+                widget.dnd_bind("<<Drop>>", self._drop)
         self.protocol("WM_DELETE_WINDOW", self._close)
         self.after(80, self._poll)
         self._path_changed()
@@ -123,7 +143,8 @@ class App(TkinterDnD.Tk):
         self.label(top, "轻图", font=(self.font_family, 23, "bold")).pack(side="left")
         self.label(top, "图片压缩", font=(self.font_family, 12), fg=MUTED).pack(side="left", padx=12, pady=(9, 0))
         self.label(top, "100% 本地 · 原图保留", fg="#087A61", font=(self.font_family, 10)).pack(side="right", pady=(9, 0))
-        self.label(container, "拖进来，压到 1 MB 左右。单图和整文件夹都可以。", fg=MUTED).pack(fill="x", pady=(3, 8))
+        hint = "拖进来，压到 1 MB 左右。单图和整文件夹都可以。" if self.dnd_enabled else "此环境不支持拖放，请点击选择文件夹或图片。"
+        self.label(container, hint, fg=MUTED).pack(fill="x", pady=(3, 8))
 
         card = tk.Frame(container, bg="white", highlightbackground="#E1E6EF", highlightthickness=1)
         card.pack(fill="x")
@@ -207,7 +228,8 @@ class App(TkinterDnD.Tk):
         c.create_rectangle(cx - 17, 8, cx + 17, 34, outline=BLUE, width=2)
         c.create_oval(cx + 5, 13, cx + 9, 17, fill=BLUE, outline=BLUE)
         c.create_line(cx - 13, 30, cx - 4, 21, cx + 2, 27, cx + 8, 23, cx + 13, 30, fill=BLUE, width=2)
-        c.create_text(cx, 52, text="把图片或文件夹拖到这里", fill=INK, font=(self.font_family, 15, "bold"))
+        action = "把图片或文件夹拖到这里" if self.dnd_enabled else "点击选择文件夹"
+        c.create_text(cx, 52, text=action, fill=INK, font=(self.font_family, 15, "bold"))
         c.create_text(cx, 74, text="文件夹会自动遍历所有子目录", fill=MUTED, font=(self.font_family, 9))
 
     def _set_sources(self, paths):
@@ -452,25 +474,15 @@ class App(TkinterDnD.Tk):
 def main():
     parser = argparse.ArgumentParser(description="轻图批量图片压缩")
     parser.add_argument("folder", nargs="?", default="")
-    parser.add_argument("--batch", help="命令行批处理一个文件夹")
-    parser.add_argument("--target-mb", type=Decimal, default=Decimal("1"))
+    parser.add_argument("--batch", help="命令行批处理一张图片或一个文件夹")
+    parser.add_argument("--target-mb", default="1", help="单张目标大小，至少 0.01 MB")
     parser.add_argument("--output-dir", type=Path, help="在指定文件夹中创建结果副本")
     parser.add_argument("--result-json", type=Path)
     args = parser.parse_args()
-    if args.batch:
-        try:
-            result = run_batch(args.batch, int(args.target_mb * 1_000_000), output_parent=args.output_dir)
-            data = asdict(result)
-            data["output"] = str(result.output)
-            data["report"] = str(result.report)
-            code = 2 if result.errors or result.skipped or result.preserved or result.fatal_error else 0
-        except Exception as exc:
-            data, code = {"error": str(exc)}, 1
-        if args.result_json:
-            args.result_json.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-        if sys.stdout:
-            print(json.dumps(data, ensure_ascii=False))
-        return code
+    if args.batch is not None:
+        return run_cli(args.batch, args.target_mb, args.output_dir, args.result_json)
+    if tk is None:
+        parser.error("桌面模式需要 Python Tk 支持。无界面处理可使用 --batch。")
     try:
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
     except (AttributeError, OSError):

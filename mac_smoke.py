@@ -74,6 +74,12 @@ with tempfile.TemporaryDirectory() as folder:
     subprocess.run([str(app), "--batch", str(picture), "--result-json", str(single_json)],
                    check=True, timeout=180)
     assert json.loads(single_json.read_text(encoding="utf-8"))["processed"] == 1
+    # A windowed app can have no console. Verify its exit code and the input
+    # file directly when the requested summary collides with an original.
+    collision = subprocess.run([str(app), "--batch", str(picture), "--result-json", str(picture)],
+                               timeout=180)
+    assert collision.returncode == 1
+    assert hashlib.sha256(picture.read_bytes()).hexdigest() == before
     process = subprocess.Popen([str(app)])
     try:
         time.sleep(6)

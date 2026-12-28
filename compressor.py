@@ -314,7 +314,7 @@ def prepare_image(opened: Image.Image) -> tuple[Image.Image, bytes | None, str]:
             im = im.convert(mode)
             profile = None
             metadata_note = "无效 ICC 色彩配置已移除"
-    else:
+    elif im.mode != mode:
         im = im.convert(mode)
     # Avoid accidentally carrying EXIF, thumbnails, or PNG text into each trial encode.
     im.info.clear()
@@ -388,6 +388,33 @@ def encode_image(im: Image.Image, fmt: str, quality: int, profile: bytes | None,
         return buffer.getvalue()
 
 
+def _fit_at_size(im: Image.Image, fmt: str, profile: bytes | None, target: int,
+                 cancel: threading.Event, pnginfo) -> tuple[bytes | None, int]:
+    """Return the best fit, or just the encoded length for the next resize."""
+    check_cancel(cancel)
+    data = encode_image(im, fmt, MAX_QUALITY, profile, pnginfo)
+    if len(data) <= target:
+        return data, len(data)
+    if fmt not in {"JPEG", "WEBP"}:
+        return None, len(data)
+    # An oversized photo can be tens of MB. Release it before encoding again.
+    del data
+    check_cancel(cancel)
+    best = encode_image(im, fmt, MIN_QUALITY, profile, pnginfo)
+    if len(best) > target:
+        return None, len(best)
+    low, high = MIN_QUALITY + 1, MAX_QUALITY - 1
+    while low <= high:
+        check_cancel(cancel)
+        middle = (low + high) // 2
+        trial = encode_image(im, fmt, middle, profile, pnginfo)
+        if len(trial) <= target:
+            best, low = trial, middle + 1
+        else:
+            high = middle - 1
+    return best, len(best)
+
+
 def fit_image(im: Image.Image, fmt: str, profile: bytes | None, target: int,
               cancel: threading.Event, pnginfo=None) -> tuple[bytes, tuple[int, int]]:
     """Search quality first, then resize from original pixels (no repeated JPEG loss)."""
@@ -403,28 +430,11 @@ def fit_image(im: Image.Image, fmt: str, profile: bytes | None, target: int,
     current = im
     try:
         for _ in range(35):
+            data, encoded_size = _fit_at_size(current, fmt, profile, target, cancel, pnginfo)
+            if data is not None:
+                return data, current.size
             check_cancel(cancel)
-            high_data = encode_image(current, fmt, MAX_QUALITY, profile, pnginfo)
-            if len(high_data) <= target:
-                return high_data, current.size
-            if fmt in {"JPEG", "WEBP"}:
-                check_cancel(cancel)
-                low_data = encode_image(current, fmt, MIN_QUALITY, profile, pnginfo)
-                if len(low_data) <= target:
-                    best = low_data
-                    low, high = MIN_QUALITY + 1, MAX_QUALITY - 1
-                    while low <= high:
-                        check_cancel(cancel)
-                        middle = (low + high) // 2
-                        candidate = encode_image(current, fmt, middle, profile, pnginfo)
-                        if len(candidate) <= target:
-                            best, low = candidate, middle + 1
-                        else:
-                            high = middle - 1
-                    return best, current.size
-            else:
-                low_data = high_data
-            ratio = min(0.90, max(0.10, math.sqrt(target / len(low_data)) * 0.95))
+            ratio = min(0.90, max(0.10, math.sqrt(target / encoded_size) * 0.95))
             size = tuple(max(1, int(side * ratio)) for side in current.size)
             if size == current.size:
                 break
@@ -435,6 +445,14 @@ def fit_image(im: Image.Image, fmt: str, profile: bytes | None, target: int,
     finally:
         if current is not im:
             current.close()
+
+
+def _requires_native_png_trial(opened: Image.Image) -> bool:
+    # For an ordinary RGB(A) image, fit_image already tries these exact
+    # full-size pixels and color chunks first. Palette, tRNS and ICC inputs
+    # may change representation during prepare_image, so try them natively.
+    return (opened.mode not in {"RGB", "RGBA"} or "transparency" in opened.info
+            or bool(opened.info.get("icc_profile")))
 
 
 def process_file(source: Path, destination: Path, target: int, occupied: set[str],
@@ -495,7 +513,7 @@ def process_file(source: Path, destination: Path, target: int, occupied: set[str
                 return destination, "保留未压缩", "高位深图片保留原件，避免降至 8 位导致色阶损失；超过目标大小", before, before
             metadata_note = ""
             pnginfo = png_colour_info(opened.info) if original_format == "PNG" else None
-            if original_format == "PNG":
+            if original_format == "PNG" and _requires_native_png_trial(opened):
                 # Preserve palette, transparency and colour metadata before considering resize.
                 with ImageOps.exif_transpose(opened) as native:
                     keep = {key: value for key, value in native.info.items()
@@ -505,16 +523,19 @@ def process_file(source: Path, destination: Path, target: int, occupied: set[str
                         metadata_note = "无效 ICC 色彩配置已移除"
                     native.info.clear()
                     native.info.update(keep)
+                    native_width, native_height = native.size
+                    check_cancel(cancel)
                     lossless = encode_image(native, "PNG", MAX_QUALITY, keep.get("icc_profile"), pnginfo)
                 if len(lossless) <= target:
                     if ext != ".png":
                         destination = destination.with_name(reserve_name(destination.stem + ".png", occupied))
                     write_verified(destination, source, initial_info, cancel, data=lossless)
-                    note = f"{opened.width}×{opened.height}；原尺寸无损优化（方向已校正）"
+                    note = f"{native_width}×{native_height}；原尺寸无损优化（方向已校正）"
                     if metadata_note:
                         note += f"；{metadata_note}"
                     return destination, "已压缩", note, before, len(lossless)
                 del lossless
+            check_cancel(cancel)
             im, profile, prepared_note = prepare_image(opened)
             metadata_note = prepared_note or metadata_note
             if profile:
@@ -540,6 +561,8 @@ def process_file(source: Path, destination: Path, target: int, occupied: set[str
             destination = destination.with_name(name)
         write_verified(destination, source, initial_info, cancel, data=data)
         note = f"{original_size[0]}×{original_size[1]} → {size[0]}×{size[1]}"
+        if original_format == "PNG" and original_size == size:
+            note += "；原尺寸无损优化（方向已校正）"
         if fmt == "JPEG":
             note += f"；质量 {MIN_QUALITY}–{MAX_QUALITY}，4:4:4 色彩采样"
         elif fmt == "WEBP":

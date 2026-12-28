@@ -8,7 +8,6 @@
   <img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT">
   <img src="https://img.shields.io/badge/Python-3.11%2B-brightgreen.svg" alt="Python: 3.11+">
   <img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Windows-lightgrey.svg" alt="Platform: macOS | Windows">
-  <img src="https://img.shields.io/badge/Tests-70%20Passed-success.svg" alt="Tests">
 </p>
 
 <p align="center">
@@ -29,22 +28,22 @@
 
 ## ✨ 核心特性
 
-- 🔒 **100% 纯本地运行 · 零隐私泄漏**：所有编解码与文件读写均在本地计算机完成，不发送任何网络请求，企业敏感资料与私人照片安全无虞。
+- 🔒 **离线处理**：编解码与文件读写都在本机完成。原样复制的文件可能带有拍摄地点等元数据，分享前请自行检查。
 - 📁 **完整保留多层目录结构**：支持拖入数十层嵌套的超大文件夹，自动遍历所有子目录，并 1:1 复刻输出目录树。
 - 🛡️ **原图只读保护 · 异常安全回退**：
   - 源文件严格以只读方式打开，绝不改动原图一字节。
   - 支持“同级生成副本”或“自定义导出到指定磁盘”（例如：直接从移动固态硬盘读取，压缩输出到本机高速 SSD）。
-  - 采用临时文件写入 + 系统级原子发布（Windows rename / POSIX hardlink 回退），杜绝因断电、存储拔出或磁盘满产生半成品。
+  - 图片先写临时文件。Windows 用重命名、POSIX 用硬链接发布；不支持硬链接时以独占方式复制，遇到异常会尝试清理未完成文件。
 - 🎨 **自适应高品质压缩算法**：
   - **画质优先**：JPEG / WebP 默认在质量 82–95 之间进行智能二分搜索，杜绝一刀切式的重度有损压缩。
   - **文字与色彩保护**：JPEG 强制采用 4:4:4 无子采样（Chroma Subsampling），避免海报、UI 截图及含小字账单的边缘发糊或发红。
-  - **透明度与色彩管理**：完整保留 PNG / WebP 透明通道，自动应用并保留 ICC Profile 及 EXIF 旋转方向。
+  - **透明度与色彩管理**：保留 PNG / WebP 透明通道。重编码时校正 EXIF 方向，尽量按原 ICC 配置转换到 sRGB，移除无效配置并记入报告。
   - **智能重采样**：图片超出目标体积时，基于目标与实际字节数平方根精确估算缩放比，采用 Lanczos 高阶重采样插值。
 - 🍏 **深度适配 macOS 与外接设备**：
   - 自动识别并过滤 exFAT 等外接盘生成的 AppleDouble（`._*.jpg`）元数据文件，不误报损坏。
   - 自动忽略 `.DS_Store`、`.Spotlight-V100`、`$RECYCLE.BIN` 等系统文件和废纸篓目录。
   - 自动跳过视频、文档等非图片内容，无后缀或错后缀的真实图片依然能按二进制魔数正常识别并压缩。
-- 📊 **合规级 CSV 审计报告**：每次任务结束后均在结果根目录下生成 `_压缩报告.csv`，记录每张图片的原路径、状态、压缩前后字节数、节省率与耗时。
+- 📊 **CSV 报告**：结果根目录下的 `_压缩报告.csv` 记录原路径、输出路径、处理状态、压缩前后字节数、目标字节数和说明。
 - 💻 **双模交互：现代 GUI + Headless CLI**：
   - **桌面 GUI**：Tkinter 现代卡片式风格，支持文件/文件夹拖拽、实时进度与结果即时预览。
   - **命令行 CLI**：支持 `--batch` 静默批处理并输出结构化 JSON 结果，便于脚本整合与自动化运维。
@@ -59,7 +58,7 @@
 | **PNG** | `.png` | 优先保留调色板、透明度与 Gamma 做原尺寸无损压缩；必要时平滑降维 |
 | **WebP** | `.webp` | 优先尝试无损编码；必要时启用高质量有损压缩与缩放 |
 | **HEIC / HEIF** | `.heic`, `.heif` | 基于原生 `libheif` 解码，自动检测高位深并安全保留 |
-| **AVIF** | `.avif` | 现代高压缩比格式支持，高质量编码 |
+| **AVIF** | `.avif` | 支持解码。需要重编码时根据透明度输出 JPEG 或 PNG |
 | **TIFF / BMP** | `.tif`, `.tiff`, `.bmp` | 扫描件、位图体积优化并转为现代通用格式 |
 | **GIF / 动图** | `.gif` | 自动检测多帧动图与多页图片，保留原件并明确提示，避免破坏帧动画 |
 
@@ -69,9 +68,9 @@
 
 ## 🚀 快速开始
 
-### 方式一：直接下载使用（推荐）
+### 方式一：使用预编译包
 
-前往 [Releases 页面](https://github.com/passionworkeer/qingtu-image-compressor/releases) 下载适合您操作系统的预编译包：
+前往 [Releases 页面](https://github.com/passionworkeer/qingtu-image-compressor/releases) 查看可用版本。若没有匹配本机架构的包，可按方式二从源码运行。
 - **macOS**：下载 `轻图图片压缩-macOS-arm64.zip`（Apple Silicon）或 `轻图图片压缩-macOS-x86_64.zip`（Intel）。
 - **Windows**：下载 `轻图图片压缩.exe`，无需安装，双击即可直接运行。
 
@@ -120,7 +119,8 @@ python app.py
 
 ## ⚙️ 命令行使用 (CLI)
 
-轻图支持在无界面环境下作为批处理工具运行，可无缝集成至工作流脚本中：
+批处理无需 Tk 或图形会话。使用桌面窗口时，若本机 Tk 无法加载拖放扩展，仍可点击按钮选择图片或文件夹。
+在已激活的虚拟环境中执行 `python -m pip install .` 后，可用 `qingtu` 代替 `python app.py`。
 
 ```bash
 # 基本用法：指定目标大小（单位 MB，默认 1）与输出目录
@@ -137,14 +137,17 @@ Start-Process -FilePath '.\dist\轻图图片压缩.exe' -ArgumentList '--batch "
 | 参数 | 说明 | 示例 |
 | :--- | :--- | :--- |
 | `--batch` | 要处理的源文件夹或单张图片路径 | `--batch "/Users/name/Photos"` |
-| `--target-mb` | 目标大小上限（兆字节，支持小数，默认 `1`） | `--target-mb 0.8` |
+| `--target-mb` | 单张目标上限，默认 1 MB，最小 0.01 MB。1 MB 等于 1,000,000 字节 | `--target-mb 0.8` |
 | `--output-dir` | 指定导出的父级目录（将在其下自动创建 `xxx_已压缩`） | `--output-dir "/Volumes/SSD/Export"` |
 | `--result-json` | 将最终统计结果以 JSON 格式写入指定文件 | `--result-json "./summary.json"` |
 
-### 进程退出码：
+让 `--output-dir` 和报告的父目录指向已存在的文件夹。若批量处理整个文件夹，请将两者都放在该文件夹之外。
+`--result-json` 可重复指向上次轻图生成的摘要。原图、链接、其他文件和处理期间被修改的报告都不会被主动替换。未指定该参数时，脚本可直接读取标准输出中的 JSON。
+
+### 进程退出码
 - `0`：全部文件正常完成。
-- `2`：包含跳过项、未压缩保留项或部分异常，任务完成。
-- `1`：启动级致命错误（例如输入路径不存在）。
+- `2`：存在需检查的跳过项、保留原件或处理异常。检查 `fatal_error` 和 `processed` 判断是否提前中止。普通非图片计入 `other`，不触发此退出码。
+- `1`：输入、目标大小、报告路径或写入失败。查看 JSON 的 `error` 字段。
 
 ---
 
@@ -154,7 +157,7 @@ Start-Process -FilePath '.\dist\轻图图片压缩.exe' -ArgumentList '--batch "
 ```bash
 pytest -q
 ```
-测试集涵盖 70 项严格用例，包含 20MB 高噪点大图、100MP 相机照片、28 层极深嵌套目录、损坏 ICC、畸变文件头、截断动图、外接盘硬链接回退与高并发取消机制。
+测试覆盖大图缩放、复杂路径、色彩配置、动图、磁盘异常、取消、报告保护和桌面交互。完整测试需要可用的 Tk 和图形会话。仅验证无界面批处理时可运行 `python -m pytest -q tests/test_cli.py tests/test_quality.py`。
 
 ### macOS 本地打包
 ```bash
@@ -179,6 +182,7 @@ python mac_smoke.py
 ```text
 qingtu-image-compressor/
 ├── app.py                     # Tkinter 桌面图形界面、拖放事件与 CLI 解析入口
+├── qingtu_batch.py            # 命令行目标校验与 JSON 报告发布
 ├── compressor.py              # 核心压缩引擎：文件扫描、图像处理、安全原子写入与 CSV 生成
 ├── app_icon.png               # 应用图标 (PNG 格式)
 ├── app.ico                    # 应用图标 (Windows ICO 格式)
@@ -192,6 +196,7 @@ qingtu-image-compressor/
 ├── tests/                     # 自动化测试用例集
 │   ├── test_adversarial.py    # 恶意构造、系统文件与异常容错测试
 │   ├── test_app.py            # GUI 交互与生命周期测试
+│   ├── test_cli.py            # 无 Tk 运行、退出码与报告冲突保护
 │   ├── test_compressor.py     # 核心压缩流程与大图测试
 │   ├── test_formats.py        # 图像格式兼容性与 CSV 注入防护测试
 │   ├── test_platform.py       # 跨平台路径与系统调用测试
